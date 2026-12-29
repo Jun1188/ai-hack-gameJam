@@ -24,7 +24,7 @@ public sealed class MainMenuController : MonoBehaviour
         if (startButton != null) startButton.onClick.AddListener(StartGame);
         if (settingsButton != null) settingsButton.onClick.AddListener(OpenSettings);
         if (quitButton != null) quitButton.onClick.AddListener(QuitGame);
-        if (notice != null) notice.gameObject.SetActive(false);
+        UpdateSetupNotice();
         if (startButton != null) menuRaycaster = startButton.GetComponentInParent<GraphicRaycaster>();
         BuildMenuLabels();
         // Kept visible from the start for demos, even before the ending has been reached.
@@ -255,10 +255,22 @@ public sealed class MainMenuController : MonoBehaviour
         text.raycastTarget = false;
     }
 
+    private void UpdateSetupNotice()
+    {
+        if (notice == null) return;
+        bool needed = CafeModelPreferences.NeedsSetup();
+        notice.text = "설정에서 API 키 등록\n또는 로컬 모델 선택";
+        notice.resizeTextForBestFit = true;
+        notice.resizeTextMinSize = 10;
+        notice.resizeTextMaxSize = 24;
+        notice.gameObject.SetActive(needed);
+    }
+
     public void StartGame()
     {
         if (loading || CafeStartIris.Active || CafeEnding.Active)
             return;
+        if (CafeModelPreferences.NeedsSetup()) { SetSettingsOpen(true); return; }
         if (!Application.CanStreamedLevelBeLoaded(gameScene))
         {
             Debug.LogError($"'{gameScene}' 씬이 Build Profiles(빌드 씬 목록)에 없습니다.", this);
@@ -276,6 +288,7 @@ public sealed class MainMenuController : MonoBehaviour
     {
         if(open)options?.ReloadModelDraft();
         settingsOpen = open;
+        if (!open) UpdateSetupNotice();
         // IMGUI does not block the uGUI buttons underneath, so they stop taking clicks meanwhile.
         if (menuRaycaster != null) menuRaycaster.enabled = !open;
     }

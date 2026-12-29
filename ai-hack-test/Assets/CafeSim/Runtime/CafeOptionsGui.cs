@@ -9,6 +9,8 @@ namespace CafeSim
         public const float Width=640, Height=650;
         readonly Font font;
         readonly bool applyOnClose;
+        readonly System.Action onApplied;
+        readonly System.Func<string> connectionStatus;
         Texture2D paperTex, buttonTex, buttonHoverTex, trackTex;
         GUIStyle box, title, text, value, button, track, thumb, entry, help;
         CafeModelPreferenceData modelDraft;
@@ -16,7 +18,7 @@ namespace CafeSim
         public void ReloadModelDraft()
         {modelDraft=CafeModelPreferences.Load();apiKeyDraft=CafeModelPreferences.SessionKey(modelDraft);modelNotice="";}
 
-        public CafeOptionsGui(Font font,bool applyOnClose=false){this.font=font;this.applyOnClose=applyOnClose;}
+        public CafeOptionsGui(Font font,bool applyOnClose=false,System.Action onApplied=null,System.Func<string> connectionStatus=null){this.font=font;this.applyOnClose=applyOnClose;this.onApplied=onApplied;this.connectionStatus=connectionStatus;}
 
         // Returns true when the player presses "돌아가기".
         public bool Draw(Rect card)
@@ -51,16 +53,30 @@ namespace CafeSim
             string endpoint=GUI.TextField(new Rect(card.x+150,card.y+381,card.width-194,36),modelDraft.endpoint??"",512,entry);
             if(endpoint!=modelDraft.endpoint){modelDraft.endpoint=endpoint;apiKeyDraft="";modelNotice="";}
             GUI.Label(new Rect(card.x+44,card.y+434,100,28),"API 키",text);
-            apiKeyDraft=GUI.PasswordField(new Rect(card.x+150,card.y+430,card.width-194,36),apiKeyDraft,'●',1024,entry);
+            apiKeyDraft=GUI.PasswordField(new Rect(card.x+150,card.y+430,card.width-334,36),apiKeyDraft,'●',1024,entry);
+            if(GUI.Button(new Rect(card.x+card.width-176,card.y+430,78,36),"붙여넣기",button))
+            {
+                string clipboard=GUIUtility.systemCopyBuffer?.Trim() ?? "";
+                if(clipboard.Length>0&&clipboard.Length<=1024&&!clipboard.Contains("\n")&&!clipboard.Contains("\r"))
+                {apiKeyDraft=clipboard;modelNotice="키를 입력했습니다. 모델 설정 적용을 누르세요.";GUI.FocusControl(null);}
+                else modelNotice="클립보드에서 한 줄짜리 API 키를 찾지 못했습니다.";
+            }
+            if(GUI.Button(new Rect(card.x+card.width-92,card.y+430,48,36),"삭제",button))
+            {apiKeyDraft="";modelNotice="키를 지웠습니다. 로컬 모델을 선택하거나 새 키를 입력해 주세요.";GUI.FocusControl(null);}
             GUI.enabled=enabled;
-            string note=modelDraft.useApi?"키 입력은 선택입니다. 비워 두면 해당 공급자의 기존 설정을 사용합니다. 입력한 키는 이번 실행 동안만 보관합니다.":
-                "설치된 로컬 모델로 대화합니다. 로컬 모델을 사용할 수 없으면 준비된 자동 답변으로 이어집니다.";
+            string note=modelDraft.useApi?"키를 등록하고 모델 설정 적용을 누르세요. 입력한 키는 이번 실행 동안만 보관합니다. 키가 없다면 로컬 모델을 선택하세요.":
+                "로컬 모델로 대화합니다. 모델 파일이 없거나 불러오지 못하면 준비된 자동 답변을 사용합니다.";
             GUI.Label(new Rect(card.x+44,card.y+478,card.width-88,56),note,help);
-            string applyHint=applyOnClose?"적용 후 설정창을 닫으면 동료 대화 모델을 바꿉니다.":"적용한 설정은 다음 게임 시작부터 사용합니다.";
+            string applyHint=connectionStatus?.Invoke() ?? (applyOnClose?"적용하면 대화 모델이 다시 연결됩니다.":"적용 후 게임을 시작하세요.");
             GUI.Label(new Rect(card.x+44,card.y+538,card.width-88,42),string.IsNullOrEmpty(modelNotice)?applyHint:modelNotice,help);
             if(GUI.Button(new Rect(card.x+44,card.y+587,half,42),"모델 설정 적용",button))
             {
-                modelNotice=CafeModelPreferences.Save(modelDraft,apiKeyDraft,out var reason)?(applyOnClose?"저장했어요. 설정창을 닫으면 적용됩니다.":"저장했어요. 다음 게임 시작부터 적용됩니다."):reason;
+                if(CafeModelPreferences.Save(modelDraft,apiKeyDraft,out var reason))
+                {
+                    onApplied?.Invoke();
+                    modelNotice=modelDraft.useApi?"키 설정을 적용했습니다. 첫 대화에서 연결을 확인합니다.":"로컬 모델을 선택했습니다.";
+                }
+                else modelNotice=reason;
             }
             bool back=GUI.Button(new Rect(card.x+56+half,card.y+587,half,42),"돌아가기",button);
             if(back)modelDraft=null;
