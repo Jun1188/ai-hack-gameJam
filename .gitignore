@@ -125,7 +125,9 @@ claude.md
 CLAUDE.md
 AGENTS.md
 .utmp/
-# Explicitly opted-in build credential; include locally in Resources, never in Git.
+# Obsolete credential resource; do not commit or ship it.
+/ai-hack-test/LocalInference/
+/ai-hack-test/UserSettings/CafeChatApiKey.txt
 /ai-hack-test/Assets/CafeSim/Resources/CafeApiRuntimeSettings.json
 /ai-hack-test/Assets/CafeSim/Resources/CafeApiRuntimeSettings.json.meta
 .claude/

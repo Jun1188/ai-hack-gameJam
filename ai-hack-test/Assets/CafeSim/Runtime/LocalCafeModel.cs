@@ -25,6 +25,7 @@ namespace CafeSim
         { public int cache_n,prompt_n,predicted_n; public float prompt_ms,predicted_ms; }
         public LocalTimings LastLocalTimings { get; private set; }
         public string LastFailureStage { get; private set; }
+        public string ApiStatus { get; private set; }
         float apiRetryAt,localRetryAt;
         int requestEpoch;
         bool transportFailed;
@@ -47,7 +48,7 @@ namespace CafeSim
         public const string InspectorKeyEnabled = "CafeSim.LocalCafeModel.InspectorKeyEnabled";
         public const string InspectorKeyValue = "CafeSim.LocalCafeModel.InspectorKeyValue";
 #endif
-        // Gemini key: GEMINI_API_KEY env var, or UserSettings/CafeChatApiKey.txt in the editor (git-ignored). Never hard-code it.
+        // Gemini key: runtime settings or GEMINI_API_KEY. Never bundle credentials.
         public void ConfigureGemini()
         {backend=CafeResponseBackend.Gemini;apiEndpoint="https://generativelanguage.googleapis.com/v1beta/models/";apiModel="gemini-3.5-flash-lite";apiKeyEnvironmentVariable="GEMINI_API_KEY";}
         Process server;
@@ -113,23 +114,21 @@ namespace CafeSim
                 apiToken=ConfiguredApiKey();
                 if(!string.IsNullOrWhiteSpace(apiKeyEnvironmentVariable)&&string.IsNullOrWhiteSpace(apiToken))
                 { yield return BootLocal(); yield break; }
-                apiReady=true;Ready=true;Status="API 우선 · 실패 시 로컬 모델 / 자동 답변";yield break;
+                apiReady=true;Ready=true;Status=ApiStatus="API 키 설정됨 · 첫 대화에서 연결 확인";yield break;
             }
             yield return BootLocal();
         }
         string ConfiguredApiKey()
         {
             if(!string.IsNullOrWhiteSpace(runtimeApiKey))return runtimeApiKey.Trim();
-            var direct=CafeApiRuntimeSettings.Load();
-            if(direct.directInput&&AllowsBundledGeminiKey)return direct.apiKey?.Trim();
-            string key=string.IsNullOrWhiteSpace(apiKeyEnvironmentVariable)?null:Environment.GetEnvironmentVariable(apiKeyEnvironmentVariable);
 #if UNITY_EDITOR
-            string keyPath=Path.Combine(Application.dataPath,"../UserSettings/CafeChatApiKey.txt");
-            if(string.IsNullOrWhiteSpace(key)&&AllowsBundledGeminiKey&&File.Exists(keyPath))key=File.ReadAllText(keyPath).Trim();
+            var direct=CafeApiRuntimeSettings.Load();
+            if(direct.directInput&&AllowsEditorGeminiKey&&!string.IsNullOrWhiteSpace(direct.apiKey))return direct.apiKey.Trim();
 #endif
+            string key=string.IsNullOrWhiteSpace(apiKeyEnvironmentVariable)?null:Environment.GetEnvironmentVariable(apiKeyEnvironmentVariable);
             return key;
         }
-        bool AllowsBundledGeminiKey => backend==CafeResponseBackend.Gemini&&
+        bool AllowsEditorGeminiKey => backend==CafeResponseBackend.Gemini&&
             Uri.TryCreate(apiEndpoint,UriKind.Absolute,out var uri)&&uri.Scheme=="https"&&uri.Host=="generativelanguage.googleapis.com";
         IEnumerator BootLocal()
         {
@@ -202,7 +201,7 @@ namespace CafeSim
             {
                 switch(args[i])
                 {
-                    case "--cafe-chat-provider":string provider=args[++i];if(provider=="gemini")ConfigureGemini();else {backend=provider=="api"?CafeResponseBackend.CompatibleApi:CafeResponseBackend.LocalModel;apiKeyEnvironmentVariable="CAFE_CHAT_API_KEY";runtimeApiKey="";}break;
+                    case "--cafe-chat-provider":string provider=args[++i];if(provider=="gemini"){ConfigureGemini();runtimeApiKey="";}else {backend=provider=="api"?CafeResponseBackend.CompatibleApi:CafeResponseBackend.LocalModel;apiKeyEnvironmentVariable="CAFE_CHAT_API_KEY";runtimeApiKey="";}break;
                     case "--cafe-chat-endpoint":apiEndpoint=args[++i];runtimeApiKey="";break;
                     case "--cafe-chat-model":apiModel=args[++i];break;
                     case "--cafe-chat-key-env":apiKeyEnvironmentVariable=args[++i];break;
@@ -221,8 +220,8 @@ namespace CafeSim
             {
                 yield return GenerateOne(true,prompt,x=>result=x,x=>error=x,systemPrompt,maxTokens);
                 if(epoch!=requestEpoch)yield break;
-                if(error==null&&ValidReply(result,systemPrompt)){LastSource="api";success(result);yield break;}
-                LastFailureStage="api";if(transportFailed)apiRetryAt=Time.realtimeSinceStartup+15f;
+                if(error==null&&ValidReply(result,systemPrompt)){LastSource="api";Error=null;Status=ApiStatus="API 연결 성공";success(result);yield break;}
+                LastFailureStage="api";Error=error??"API 응답 형식을 확인해 주세요.";Status=ApiStatus=Error;if(transportFailed)apiRetryAt=Time.realtimeSinceStartup+15f;
             }
             if(epoch!=requestEpoch)yield break;
             if(Time.realtimeSinceStartup<localRetryAt){failure("automatic");yield break;}
@@ -264,6 +263,7 @@ namespace CafeSim
                 request.SetRequestHeader("Content-Type", "application/json");
                 string requestToken=useApi?apiToken:token;
                 if(!string.IsNullOrWhiteSpace(requestToken))request.SetRequestHeader(gemini?"x-goog-api-key":"Authorization",gemini?requestToken:"Bearer "+requestToken);
+                request.redirectLimit = 0;
                 request.timeout = Mathf.Clamp(useApi?apiTimeoutSeconds:requestTimeoutSeconds,1,300);
                 yield return request.SendWebRequest();
                 activeRequest = null;
@@ -294,16 +294,18 @@ namespace CafeSim
         public static string ApiFailure(long code)
         {
             if(code==402)return "Gemini 프로젝트의 선불 크레딧이 소진되었습니다 (HTTP 402). 충전하거나 다른 API 키를 적용해 주세요.";
+            if(code==400)return "API 요청을 거부했습니다 (HTTP 400). 모델 이름과 API 키 설정을 확인해 주세요.";
+            if(code==404)return "API 모델 또는 주소를 찾지 못했습니다 (HTTP 404). 모델 이름을 확인해 주세요.";
             if(code==401||code==403)return "API 인증 또는 접근 권한을 확인해 주세요 (HTTP "+code+").";
             if(code==429)return "API 요청 한도에 도달했습니다 (HTTP 429). 잠시 후 다시 시도해 주세요.";
             return "손님 응답을 받지 못했습니다 (HTTP "+code+"). 연결 상태를 확인한 뒤 다시 시도해 주세요.";
         }
-        void Fail(string message) { Error = message; Status = "자동 답변으로 대화할 수 있어요"; Ready = apiReady; }
+        void Fail(string message) { Error = LastFailureStage=="api" && !string.IsNullOrEmpty(Error) ? Error + " / " + message : message; Status = Error; Ready = apiReady; }
         public void CancelRequest() { requestEpoch++;activeRequest?.Abort(); activeRequest = null; }
         public void Shutdown()
         {
             Ready = false; apiReady=false;localReady=false;apiToken=null; CancelRequest();
-            apiRetryAt=localRetryAt=0;LastFailureStage=null;LastLocalTimings=null;
+            Booting=false;ApiStatus=null;apiRetryAt=localRetryAt=0;LastFailureStage=null;LastLocalTimings=null;
             StopServer();
         }
         void StopServer()

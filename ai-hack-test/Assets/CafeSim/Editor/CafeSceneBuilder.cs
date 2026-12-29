@@ -132,30 +132,19 @@ namespace CafeSim.Editor
         // Set in preprocess so postprocess only copies the payload into builds that actually run the local model.
         static bool payloadRequired;
 
-        // A scene runs the local model when it has a LocalCafeModel left on the LocalModel backend (0, also the
-        // default when the field is not serialized), or a CafeSession without any LocalCafeModel, because the
-        // session then adds one at runtime with the default backend. API/Gemini scenes need no payload.
+        // Every cafe session can select local inference in the player, even when
+        // its serialized default is Gemini. A release must ship the complete payload.
         static bool SceneUsesLocalModel(string scenePath)
         {
             if (scenePath == CafeSceneBuilder.ScenePath) return true;
             if (!File.Exists(scenePath)) return false;
             string modelGuid = AssetDatabase.AssetPathToGUID(MonoScriptPath(typeof(LocalCafeModel)));
             string sessionGuid = AssetDatabase.AssetPathToGUID(MonoScriptPath(typeof(CafeSession)));
-            string[] lines = File.ReadAllLines(scenePath);
-            bool hasModel = false, hasSession = false;
-            for (int i = 0; i < lines.Length; i++)
-            {
-                if (!lines[i].Contains("m_Script:")) continue;
-                if (sessionGuid != "" && lines[i].Contains(sessionGuid)) hasSession = true;
-                if (modelGuid == "" || !lines[i].Contains(modelGuid)) continue;
-                hasModel = true;
-                int backend = 0;
-                for (int j = i + 1; j < lines.Length && !lines[j].StartsWith("--- !u!"); j++)
-                    if (lines[j].StartsWith("  backend: ") && int.TryParse(lines[j].Substring(11).Trim(), out int value))
-                    { backend = value; break; }
-                if (backend == (int)CafeResponseBackend.LocalModel) return true;
-            }
-            return hasSession && !hasModel;
+            foreach (string line in File.ReadLines(scenePath))
+                if (line.Contains("m_Script:") &&
+                    ((!string.IsNullOrEmpty(modelGuid) && line.Contains(modelGuid)) ||
+                     (!string.IsNullOrEmpty(sessionGuid) && line.Contains(sessionGuid)))) return true;
+            return false;
         }
 
         static string MonoScriptPath(Type type)
@@ -177,6 +166,8 @@ namespace CafeSim.Editor
 
         public void OnPreprocessBuild(BuildReport report)
         {
+            if (File.Exists(CafeApiRuntimeSettings.AssetPath))
+                throw new BuildFailedException("Remove the obsolete CafeApiRuntimeSettings.json from Resources before building. API keys must be entered by the player.");
             payloadRequired = BuildUsesLocalModel();
             if (!payloadRequired)
             {

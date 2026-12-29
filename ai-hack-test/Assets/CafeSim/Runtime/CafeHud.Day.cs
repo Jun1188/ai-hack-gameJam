@@ -44,7 +44,7 @@ namespace CafeSim
             if(businessDay.Closed)return true;
             if(businessDay.Paused)
             {
-                if(key==KeyCode.Escape){if(optionsOpen)optionsOpen=false;else Resume();}
+                if(key==KeyCode.Escape){if(optionsOpen){optionsOpen=false;options?.ReloadModelDraft();}else Resume();}
                 return true;
             }
             // The Esc that closes the drink cards must not also pause the game.
@@ -126,12 +126,12 @@ namespace CafeSim
             GUI.Label(new Rect(card.x,card.y+72,card.width,24),CafeBusinessDay.Day+"일차 · "+businessDay.ClockText,artCenter);
             float y=card.y+120;
             if(GUI.Button(new Rect(card.x+60,y,260,48),"계속하기",artButton))Resume();
-            if(GUI.Button(new Rect(card.x+60,y+62,260,48),"옵션",artButton))optionsOpen=true;
+            if(GUI.Button(new Rect(card.x+60,y+62,260,48),"옵션",artButton)){options?.ReloadModelDraft();optionsOpen=true;}
             if(GUI.Button(new Rect(card.x+60,y+124,260,48),"메인화면으로 나가기",artButton))businessDay.ExitToMenu();
         }
         void DrawOptions()
         {
-            options??=new CafeOptionsGui(artText.font);
+            options??=new CafeOptionsGui(artText.font,true,()=>session?.RebootChatModel(),()=>session?.model?.ApiStatus ?? session?.model?.Status);
             bool back=options.Draw(new Rect(640-CafeOptionsGui.Width*.5f,360-CafeOptionsGui.Height*.5f,CafeOptionsGui.Width,CafeOptionsGui.Height));
             if(barista!=null)barista.MouseSensitivity=CafeSettings.MouseSensitivity;
             if(back)optionsOpen=false;

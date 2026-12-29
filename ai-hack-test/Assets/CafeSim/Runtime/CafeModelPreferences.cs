@@ -45,6 +45,28 @@ namespace CafeSim
             { reason = "다른 서버 주소는 호환 API를 선택해 주세요."; return false; }
             return true;
         }
+        public static string KeyEnvironment(CafeApiProvider provider) =>
+            provider == CafeApiProvider.Gemini ? "GEMINI_API_KEY" :
+            provider == CafeApiProvider.OpenAI ? "OPENAI_API_KEY" : "CAFE_CHAT_API_KEY";
+        public static bool NeedsKey(CafeModelPreferenceData data) => data.useApi &&
+            !(data.provider == CafeApiProvider.Compatible &&
+                Uri.TryCreate(data.endpoint, UriKind.Absolute, out var uri) && uri.IsLoopback);
+        public static bool HasUsableKey(CafeModelPreferenceData data, string draft)
+        {
+            if (!NeedsKey(data)) return true;
+            if (!string.IsNullOrWhiteSpace(draft)) return true;
+            if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(KeyEnvironment(data.provider)))) return true;
+#if UNITY_EDITOR
+            var direct = CafeApiRuntimeSettings.Load();
+            if (data.provider == CafeApiProvider.Gemini && direct.directInput && !string.IsNullOrWhiteSpace(direct.apiKey)) return true;
+#endif
+            return false;
+        }
+        public static bool NeedsSetup()
+        {
+            var data = Load();
+            return data.useApi && (!Validate(data, out _) || !HasUsableKey(data, SessionKey(data)));
+        }
         static string Identity(CafeModelPreferenceData data) => Uri.TryCreate(data.endpoint, UriKind.Absolute, out var uri)
             ? data.provider + "|" + uri.GetLeftPart(UriPartial.Authority).ToLowerInvariant() : "";
         public static string SessionKey(CafeModelPreferenceData data) => Identity(data) == keyIdentity ? sessionKey : "";
@@ -52,7 +74,8 @@ namespace CafeSim
         {
             if (!Validate(data, out reason)) return false;
             data.model = data.model?.Trim() ?? ""; data.endpoint = data.endpoint?.Trim() ?? "";
-            sessionKey = apiKey?.Trim() ?? ""; keyIdentity = Identity(data);
+            if (!HasUsableKey(data, apiKey)) { reason = "API 키를 입력하거나 로컬 모델을 선택해 주세요."; return false; }
+            sessionKey = data.useApi ? apiKey?.Trim() ?? "" : ""; keyIdentity = Identity(data);
             PlayerPrefs.SetString(PreferenceKey, JsonUtility.ToJson(data)); PlayerPrefs.Save();
             return true;
         }
@@ -64,8 +87,7 @@ namespace CafeSim
             if (!data.useApi || !Validate(data, out _)) { target.backend = CafeResponseBackend.LocalModel; return; }
             target.backend = data.provider == CafeApiProvider.Gemini ? CafeResponseBackend.Gemini : CafeResponseBackend.CompatibleApi;
             target.apiEndpoint = data.endpoint; target.apiModel = data.model;
-            target.apiKeyEnvironmentVariable = data.provider == CafeApiProvider.Gemini ? "GEMINI_API_KEY" :
-                data.provider == CafeApiProvider.OpenAI ? "OPENAI_API_KEY" : "CAFE_CHAT_API_KEY";
+            target.apiKeyEnvironmentVariable = NeedsKey(data) ? KeyEnvironment(data.provider) : "";
             target.runtimeApiKey = SessionKey(data);
         }
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
