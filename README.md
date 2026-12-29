@@ -22,4 +22,4 @@ Windows 빌드의 `Cafe.exe`를 실행한다. 처음 실행하면 설정에서 G
 
 ## Windows 배포 빌드 확인
 
-Unity 6000.6.8f1에서 `ai-hack-test` 프로젝트를 연다. `LocalInference/`에는 검증된 manifest.json, model.gguf 및 engine/ 전체가 있어야 한다. 기존 API 키 리소스 파일은 빌드에서 제외한다. 배포 ZIP은 빌드 폴더만 압축하고 `python tools/verify-cafe-build.py <zip>`으로 파일·SHA256 및 중복 누락 여부를 확인한다. 모델 설정 검사는 Unity 배치 모드의 `CafeSim.Editor.CafeReleaseChecks.TestSettings`, Windows 빌드는 `CAFE_BUILD_OUTPUT`을 지정하고 `CafeSim.Editor.CafeReleaseChecks.BuildWindows`로 실행할 수 있다.
+Unity 6000.6.8f1 (원본 프로젝트 버전)에서 `ai-hack-test` 프로젝트를 연다. `LocalInference/`에는 검증된 manifest.json, model.gguf 및 engine/ 전체가 있어야 한다. 누락된 로컬 모델은 Windows에서 `python tools/prepare-cafe-local.py`로 내려받아 로컬 답변 테스트와 해시 검증을 마친 뒤 빌드한다. 공식 Qwen Q4_K_M의 고정 리비전과 공식 llama.cpp 엔진을 사용한다. 기존 API 키 리소스 파일은 빌드에서 제외한다. 배포 ZIP은 빌드 폴더만 압축하고 `python tools/verify-cafe-build.py <zip>`으로 파일·SHA256 및 중복 누락 여부를 확인한다. 모델 설정 검사는 Unity 배치 모드의 `CafeSim.Editor.CafeReleaseChecks.TestSettings`, Windows 빌드는 `CAFE_BUILD_OUTPUT`을 지정하고 `CafeSim.Editor.CafeReleaseChecks.BuildWindows`로 실행할 수 있다.
